@@ -43,16 +43,14 @@ fn recolor_image(mut image: Vec<&[u8]>) -> (Vec<Vec<u8>>, Vec<u8>) {
     let mut palette = cmap
         .iter()
         .enumerate()
-        .filter(|(_, pix)| **pix == 1)
-        .map(|(i, _)| i as u8)
+        .filter_map(|(i, pix)| (*pix == 1).then_some(i as u8))
         .collect::<Vec<u8>>();
     let pallen = palette.len();
-    if pallen > 1 {
-        // move transparent to front.
-        // so our tRNS can be one byte.
-        // if it isn't a transparency color, it doesn't matter.
-        palette.swap(0, pallen - 1);
-    }
+    // move transparent to front.
+    // so our tRNS can be one byte.
+    // if it isn't a transparency color, it doesn't matter.
+    // if only one color, it's a noop.
+    palette.swap(0, pallen - 1);
     // now reverse map our new palette.
     palette
         .iter()
@@ -66,35 +64,28 @@ fn recolor_image(mut image: Vec<&[u8]>) -> (Vec<Vec<u8>>, Vec<u8>) {
     (nimage, palette)
 }
 
-/// helper function that maps a 2D (x, y) coordinate to a 1D array.
-fn idx_1dto2d(x: usize, y: usize, width: usize) -> usize {
-    x + y * width
-}
-
-/// helper to generate every coordinate in a grid.
-fn xyrange(sx: usize, ex: usize, sy: usize, ey: usize) -> impl Iterator<Item = (usize, usize)> {
-    (sy..ey).flat_map(move |j| (sx..ex).map(move |i| (i, j)))
-}
+/// PNG row start indicates filter type. We never use this feature.
+const FILTER_NONE: u8 = 0;
 
 /// Generate the uncompressed PNG bitmap.
 fn draw_bitmap(image: &[Vec<u8>], dim_x: usize, dim_y: usize) -> Vec<u8> {
     let width = PIX_FMT_WIDTH * dim_x;
-    let filter_width = width + 1;
     let height = PIX_FMT_HEIGHT * dim_y;
-    let mut bitmap = std::vec::from_elem(
-        0,
-        dim_x * dim_y * PIX_FMT_WIDTH * PIX_FMT_HEIGHT + height, /* filter bits */
-    );
-    xyrange(0, dim_x, 0, dim_y)
-        .flat_map(|(x, y)| {
-            let pixel = image[y][x];
-            let base_y = y * PIX_FMT_HEIGHT;
-            let base_x = x * PIX_FMT_WIDTH;
-            // filter bit...
-            (base_y..base_y + PIX_FMT_HEIGHT)
-                .map(move |y| (idx_1dto2d(base_x, y, filter_width) + 1, pixel))
-        })
-        .for_each(|(idx, pixel)| bitmap[idx..idx + PIX_FMT_WIDTH].fill(pixel));
+    let bitmap_len =
+        dim_x * dim_y * PIX_FMT_WIDTH * PIX_FMT_HEIGHT + height /* filter bits */;
+    let mut bitmap = Vec::with_capacity(bitmap_len);
+    let mut scanline = vec![FILTER_NONE; width + 1];
+    for row in image {
+        let (chunks, &mut []) = scanline[1..].as_chunks_mut::<PIX_FMT_WIDTH>() else {
+            unreachable!()
+        };
+        for (chunk, &pix) in chunks.iter_mut().zip(row) {
+            chunk.fill(pix);
+        }
+        for _ in 0..PIX_FMT_HEIGHT {
+            bitmap.extend_from_slice(&scanline);
+        }
+    }
     bitmap
 }
 

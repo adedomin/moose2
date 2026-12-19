@@ -125,7 +125,8 @@ pub const EXTENDED_COLORS: [RGBA; 100] = [
     RGBA(0x00, 0x00, 0x00, 0x00), // transparent (code 99)
 ];
 
-pub const TRANSPARENT: u8 = 99u8;
+pub const TRANSPARENT: u8 = (EXTENDED_COLORS.len() - 1) as u8;
+
 pub const SHADE_TRNS: u8 = 0u8;
 pub const COLOR_MAP_SIGIL: u8 = EXTENDED_COLORS.len() as u8;
 
