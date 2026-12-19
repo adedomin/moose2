@@ -30,8 +30,7 @@ use crate::web_handlers::{ApiError, LOGIN_COOKIE, MooseWebData};
 pub enum Author {
     #[default]
     Anonymous,
-    Alias(#[serde(deserialize_with = "github_valid_user")] String),
-    GitHub(#[serde(deserialize_with = "github_valid_user")] String),
+    Alias(#[serde(deserialize_with = "rfc2812_valid_user")] String),
     Builtin(#[serde(deserialize_with = "rfc2812_valid_user")] String),
 }
 
@@ -47,11 +46,6 @@ impl Author {
         Ok(Self::Alias(author))
     }
 
-    pub fn new_gh(author: String) -> Result<Self, &'static str> {
-        gh_valid_user(&author)?;
-        Ok(Self::GitHub(author))
-    }
-
     pub fn new_builtin(author: String) -> Result<Self, &'static str> {
         irc_valid_user(&author)?;
         Ok(Self::Builtin(author))
@@ -65,7 +59,6 @@ impl Author {
         (match self {
             Author::Anonymous => AuthLevel::Anon,
             Author::Alias(_) => AuthLevel::Unauth,
-            Author::GitHub(_) => AuthLevel::Auth,
             Author::Builtin(_) => AuthLevel::Auth,
         }) as u8
     }
@@ -74,41 +67,9 @@ impl Author {
         match self {
             Author::Anonymous => None,
             Author::Alias(a) => Some(format!("(Alias) {a}")),
-            Author::GitHub(a) => Some(format!("(GH) {a}")),
             Author::Builtin(a) => Some(a),
         }
     }
-}
-
-const GH_MAX_BYTE_LEN: usize = 39;
-
-fn gh_valid_user(author: &str) -> Result<(), &'static str> {
-    if author.is_empty() {
-        return Err("Author name cannot be empty.");
-    }
-
-    if author.len() > GH_MAX_BYTE_LEN {
-        return Err("Author name is too long: >39 bytes.");
-    }
-
-    author.split('-').try_for_each(|word| {
-        if word.is_empty() {
-            return Err("Author name can only have hyphens between words.");
-        }
-
-        if word.contains(|c: char| !c.is_ascii_alphanumeric()) {
-            return Err("Author name must be alphanumeric with optional hyphens.");
-        }
-
-        Ok(())
-    })
-}
-
-fn github_valid_user<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    String::deserialize(deserializer).and_then(|author| {
-        gh_valid_user(&author).map_err(serde::de::Error::custom)?;
-        Ok(author)
-    })
 }
 
 pub const IRC_MAX_BYTE_LEN: usize =
@@ -157,7 +118,6 @@ impl ToSql for Author {
         match self {
             Author::Anonymous => rusqlite::types::Null.to_sql(),
             Author::Alias(author) => Ok(ToSqlOutput::from(format!("Alias__{author}"))),
-            Author::GitHub(author) => Ok(ToSqlOutput::from(format!("GitHub__{author}"))),
             Author::Builtin(author) => Ok(ToSqlOutput::from(format!("Builtin__{author}"))),
         }
     }
@@ -169,8 +129,6 @@ impl FromSql for Author {
             Some(author) => {
                 if let Some(a) = author.strip_prefix("Alias__") {
                     Ok(Author::Alias(a.to_owned()))
-                } else if let Some(a) = author.strip_prefix("GitHub__") {
-                    Ok(Author::GitHub(a.to_owned()))
                 } else if let Some(a) = author.strip_prefix("Builtin__") {
                     Ok(Author::Builtin(a.to_owned()))
                 } else {
@@ -208,7 +166,6 @@ where
 }
 
 pub enum AuthenticatedAuthor {
-    GitHub(String),
     Builtin(String),
 }
 
@@ -219,7 +176,6 @@ impl TryFrom<Author> for AuthenticatedAuthor {
         match value {
             Author::Anonymous => Err(()),
             Author::Alias(_) => Err(()),
-            Author::GitHub(a) => Ok(Self::GitHub(a)),
             Author::Builtin(a) => Ok(Self::Builtin(a)),
         }
     }
@@ -228,7 +184,6 @@ impl TryFrom<Author> for AuthenticatedAuthor {
 impl From<AuthenticatedAuthor> for Author {
     fn from(value: AuthenticatedAuthor) -> Self {
         match value {
-            AuthenticatedAuthor::GitHub(a) => Author::GitHub(a),
             AuthenticatedAuthor::Builtin(a) => Author::Builtin(a),
         }
     }
@@ -259,7 +214,7 @@ where
             .try_into()
             .map_err(|_| {
                 ApiError::new_with_status(StatusCode::FORBIDDEN, "Aliases are not authenticated.")
-            }) // only GitHub authenticated are currently authenticated.
+            })
     }
 }
 
@@ -314,26 +269,5 @@ impl TryFrom<&str> for User {
 impl ToSql for User {
     fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
         Ok(ToSqlOutput::from(self.0.clone()))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{GH_MAX_BYTE_LEN, gh_valid_user};
-
-    #[test]
-    fn test_allowed_author_names() {
-        assert!(gh_valid_user("-kebab-name-").is_err());
-        assert!(gh_valid_user("kebab-name-no-trailing-leading").is_ok());
-        assert!(gh_valid_user("kebab-name-no-leading-").is_err());
-        assert!(gh_valid_user("-kebab-name-leading-only").is_err());
-        assert!(gh_valid_user("kebab--double-hyphen").is_err());
-        assert!(gh_valid_user("" /* empty case */).is_err());
-        let too_big = "a".repeat(GH_MAX_BYTE_LEN * 2);
-        assert!(gh_valid_user(&too_big).is_err());
-        assert!(gh_valid_user(&too_big[0..GH_MAX_BYTE_LEN]).is_ok());
-        assert!(gh_valid_user("  spaces in name  ").is_err());
-        assert!(gh_valid_user("spaces in name").is_err());
-        assert!(gh_valid_user("._*%#").is_err());
     }
 }

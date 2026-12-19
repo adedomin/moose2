@@ -39,6 +39,15 @@ CREATE        INDEX IF NOT EXISTS Moose_AuthorIdx ON Moose(author);
 CREATE VIRTUAL TABLE IF NOT EXISTS MooseSearch USING fts5
   ( moose_name, tokenize = 'porter unicode61' );
 
+-- This key is intended for invalidating moose page views
+CREATE TABLE IF NOT EXISTS CacheKey
+  ( id    INTEGER PRIMARY KEY CHECK ( id = 0 )
+  , ckey  TEXT NOT NULL
+  );
+
+-- Insert a default value.
+INSERT OR IGNORE INTO CacheKey (id, ckey) VALUES (0, hex(randomblob(16)));
+
 CREATE TRIGGER IF NOT EXISTS Moose_InsertTrigger
 AFTER INSERT ON Moose
 BEGIN
@@ -64,16 +73,6 @@ BEGIN
      SET ckey = hex(randomblob(16))
    WHERE id = 0;
 END;
-
--- This key is intended for invalidating moose page views
--- currently only happens when votes occur.
-CREATE TABLE IF NOT EXISTS CacheKey
-  ( id    INTEGER PRIMARY KEY CHECK ( id = 0 )
-  , ckey  TEXT NOT NULL
-  );
-
--- Insert a default value.
-INSERT OR IGNORE INTO CacheKey (id, ckey) VALUES (0, hex(randomblob(16)));
 
 CREATE TABLE IF NOT EXISTS Vote
   ( author_name TEXT    NOT NULL
