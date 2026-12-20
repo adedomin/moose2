@@ -17,25 +17,22 @@
 use crate::model::{color::TRANSPARENT, moose::Moose};
 
 pub fn trim_moose<'m>(moose: &'m Moose) -> Vec<&'m [u8]> {
+    fn is_empty(row: &&&[u8]) -> bool {
+        row.iter().all(|&p| p == TRANSPARENT)
+    }
+
     let dim_x = moose.dimensions.width_height().0;
     // break image up into rows.
     let image = moose.image.chunks_exact(dim_x).collect::<Vec<&'m [u8]>>();
     // remove all "Transparent" lines from the top.
-    let top_trim = image
-        .iter()
-        .take_while(|row| row.iter().all(|&p| p == TRANSPARENT))
-        .count();
+    let top_trim = image.iter().take_while(is_empty).count();
     // empty image.
     // return an image with one transparent pixel.
     if top_trim == image.len() {
         return vec![&[TRANSPARENT]];
     }
     // from bottom..
-    let bottom_trim = image
-        .iter()
-        .rev()
-        .take_while(|row| row.iter().all(|&p| p == TRANSPARENT))
-        .count();
+    let bottom_trim = image.iter().rev().take_while(is_empty).count();
     // trim vert.
     let partial = &image[top_trim..(image.len() - bottom_trim)];
     // we should always have at least one row when here.
