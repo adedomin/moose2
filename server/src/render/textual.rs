@@ -72,20 +72,18 @@ macro_rules! impl_line {
     ($fn_name:ident, $pix_char_fn:ident, $single_pix_fn:ident, $line_end:ident, $bold_start:ident, $bold_end:ident) => {
         pub fn $fn_name(moose: &Moose) -> Vec<u8> {
             let mut ret = vec![];
-            trim_moose(&moose.image, &moose.dimensions)
-                .into_iter()
-                .for_each(|row| {
-                    let mut last_pix = TRANSPARENT;
-                    for &pix in row {
-                        if pix == last_pix {
-                            ret.push($pix_char_fn(pix));
-                        } else {
-                            last_pix = pix;
-                            ret.extend($single_pix_fn(pix));
-                        }
+            trim_moose(moose).into_iter().for_each(|row| {
+                let mut last_pix = TRANSPARENT;
+                for &pix in row {
+                    if pix == last_pix {
+                        ret.push($pix_char_fn(pix));
+                    } else {
+                        last_pix = pix;
+                        ret.extend($single_pix_fn(pix));
                     }
-                    ret.extend($line_end);
-                });
+                }
+                ret.extend($line_end);
+            });
             ret.extend(format_info(moose, $bold_start, $bold_end).as_bytes());
             ret
         }

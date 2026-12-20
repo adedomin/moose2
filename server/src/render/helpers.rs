@@ -14,12 +14,12 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-use crate::model::{color::TRANSPARENT, dimensions::Dimensions};
+use crate::model::{color::TRANSPARENT, moose::Moose};
 
-pub fn trim_moose<'m>(image: &'m [u8], dim: &Dimensions) -> Vec<&'m [u8]> {
-    let dim_x = dim.width_height().0;
+pub fn trim_moose<'m>(moose: &'m Moose) -> Vec<&'m [u8]> {
+    let dim_x = moose.dimensions.width_height().0;
     // break image up into rows.
-    let image = image.chunks_exact(dim_x).collect::<Vec<&'m [u8]>>();
+    let image = moose.image.chunks_exact(dim_x).collect::<Vec<&'m [u8]>>();
     // remove all "Transparent" lines from the top.
     let top_trim = image
         .iter()

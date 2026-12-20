@@ -150,7 +150,7 @@ pub fn draw_png(w: u32, h: u32, plte: Vec<u8>, has_trns: bool, zimg: Vec<u8>) ->
 
 /// Given a moose, returns an encoded PNG rendering.
 pub fn moose_png(moose: &Moose) -> Vec<u8> {
-    let trimmed = trim_moose(&moose.image, &moose.dimensions);
+    let trimmed = trim_moose(moose);
     let (dim_x, dim_y) = trimmed
         .first()
         .map(|row| (row.len(), trimmed.len()))
