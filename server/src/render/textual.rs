@@ -21,87 +21,67 @@ use crate::{
     },
     render::helpers::trim_moose,
 };
+use std::io::Write as _;
 
 const IRC_BOLD: &str = "\x02";
 const IRC_LINE_END: &[u8] = b"\n";
 
-fn pix_char_irc(pixel: u8) -> u8 {
-    if pixel == TRANSPARENT { b' ' } else { b'@' }
-}
-
-fn single_pixel_irc(pixel: u8) -> Vec<u8> {
-    if pixel == TRANSPARENT {
-        b"\x03 ".to_vec()
+fn pixel_irc(buf: &mut Vec<u8>, pixel: u8, rep: usize) {
+    let pixel = if pixel == TRANSPARENT {
+        buf.push(b'\x03');
+        b' '
     } else {
-        format!("\x03{0},{0}@", pixel).into()
-    }
+        write!(buf, "\x03{0},{0}", pixel).unwrap(); // infallible
+        b'@'
+    };
+    buf.extend(std::iter::repeat_n(pixel, rep));
 }
 
 const TERM_BOLD: &str = "\x1b[1m";
 const TERM_BOLD_END: &str = "\x1b[0m";
 const TERM_LINE_END: &[u8] = b"\x1b[0m\n";
 
-fn pix_char_term(_pixel: u8) -> u8 {
-    b' '
-}
-
-fn single_pixel_term(pixel: u8) -> Vec<u8> {
+fn pixel_term(buf: &mut Vec<u8>, pixel: u8, rep: usize) {
     if pixel == TRANSPARENT {
-        b"\x1b[0m ".to_vec()
+        buf.extend_from_slice(b"\x1b[0m");
     } else {
         let RGBA(r, g, b, _) = EXTENDED_COLORS[pixel as usize];
-        format!("\x1b[48;2;{r};{g};{b}m ").into()
+        write!(buf, "\x1b[48;2;{r};{g};{b}m").unwrap();
     }
+    buf.extend(std::iter::repeat_n(b' ', rep));
 }
 
-fn format_info(moose: &Moose, bold_start: &'static str, bold_end: &'static str) -> String {
-    use std::fmt::Write as _;
-    let mut ret = String::new();
-    write!(&mut ret, "{bold_start}{}{bold_end}", moose.name).unwrap();
+fn format_info(buf: &mut Vec<u8>, moose: &Moose, bold_start: &'static str, bold_end: &'static str) {
+    write!(buf, "{bold_start}{}{bold_end}", moose.name).unwrap();
     if let Some(disp) = moose.author.clone().displayable() {
-        write!(&mut ret, " by {bold_start}{disp}{bold_end}").unwrap();
+        write!(buf, " by {bold_start}{disp}{bold_end}").unwrap();
     }
     if moose.upvotes > 0 {
-        write!(&mut ret, " \u{2bc5}{}", moose.upvotes).unwrap();
+        write!(buf, " \u{2bc5}{}", moose.upvotes).unwrap();
     }
-    writeln!(&mut ret, " created {}", moose.created.date()).unwrap();
-    ret
+    writeln!(buf, " created {}", moose.created.date()).unwrap();
 }
 
 macro_rules! impl_line {
-    ($fn_name:ident, $pix_char_fn:ident, $single_pix_fn:ident, $line_end:ident, $bold_start:ident, $bold_end:ident) => {
+    ($fn_name:ident,$pix_fn:ident, $line_end:ident, $bold_start:ident, $bold_end:ident) => {
         pub fn $fn_name(moose: &Moose) -> Vec<u8> {
-            let mut ret = vec![];
-            trim_moose(moose).into_iter().for_each(|row| {
-                let mut last_pix = TRANSPARENT;
-                for &pix in row {
-                    if pix == last_pix {
-                        ret.push($pix_char_fn(pix));
-                    } else {
-                        last_pix = pix;
-                        ret.extend($single_pix_fn(pix));
-                    }
+            let mut buf = vec![];
+            for row in trim_moose(moose) {
+                for run in row.chunk_by(|a, b| a == b) {
+                    $pix_fn(&mut buf, run[0], run.len())
                 }
-                ret.extend($line_end);
-            });
-            ret.extend(format_info(moose, $bold_start, $bold_end).as_bytes());
-            ret
+                buf.extend_from_slice($line_end);
+            }
+            format_info(&mut buf, moose, $bold_start, $bold_end);
+            buf
         }
     };
 }
 
-impl_line!(
-    moose_irc,
-    pix_char_irc,
-    single_pixel_irc,
-    IRC_LINE_END,
-    IRC_BOLD,
-    IRC_BOLD
-);
+impl_line!(moose_irc, pixel_irc, IRC_LINE_END, IRC_BOLD, IRC_BOLD);
 impl_line!(
     moose_term,
-    pix_char_term,
-    single_pixel_term,
+    pixel_term,
     TERM_LINE_END,
     TERM_BOLD,
     TERM_BOLD_END
