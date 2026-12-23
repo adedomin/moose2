@@ -14,7 +14,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-use miniz_oxide::deflate::CompressionLevel;
+use flate2::{Compression, write::ZlibEncoder};
 
 use crate::{
     model::{
@@ -68,12 +68,12 @@ fn recolor_image(mut image: Vec<&[u8]>) -> (Vec<Vec<u8>>, Vec<u8>) {
 const FILTER_NONE: u8 = 0;
 
 /// Generate the uncompressed PNG bitmap.
-fn draw_bitmap(image: &[Vec<u8>], dim_x: usize, dim_y: usize) -> Vec<u8> {
+fn draw_bitmap(image: &[Vec<u8>], dim_x: usize) -> Vec<u8> {
+    use std::io::Write as _;
     let width = PIX_FMT_WIDTH * dim_x;
-    let height = PIX_FMT_HEIGHT * dim_y;
-    let bitmap_len =
-        dim_x * dim_y * PIX_FMT_WIDTH * PIX_FMT_HEIGHT + height /* filter bits */;
-    let mut bitmap = Vec::with_capacity(bitmap_len);
+    // largest moose I've seen is about ~2200 bytes, post compression.
+    let mut compressor = ZlibEncoder::new(Vec::with_capacity(4096), Compression::best());
+
     let mut scanline = vec![FILTER_NONE; width + 1];
     for row in image {
         let (chunks, &mut []) = scanline[1..].as_chunks_mut::<PIX_FMT_WIDTH>() else {
@@ -83,10 +83,10 @@ fn draw_bitmap(image: &[Vec<u8>], dim_x: usize, dim_y: usize) -> Vec<u8> {
             chunk.fill(pix);
         }
         for _ in 0..PIX_FMT_HEIGHT {
-            bitmap.extend_from_slice(&scanline);
+            compressor.write_all(&scanline).unwrap(); // writing to Vec should be infallible.
         }
     }
-    bitmap
+    compressor.finish().unwrap()
 }
 
 fn gen_plte(mut palette: Vec<u8>) -> Vec<u8> {
@@ -156,11 +156,7 @@ pub fn moose_png(moose: &Moose) -> Vec<u8> {
         .map(|row| (row.len(), trimmed.len()))
         .expect("trim_moose always returns at least one pixel.");
     let (image, palette) = recolor_image(trimmed);
-    let bitmap = draw_bitmap(&image, dim_x, dim_y);
-    let bitmap = miniz_oxide::deflate::compress_to_vec_zlib(
-        &bitmap,
-        CompressionLevel::BestCompression as u8,
-    );
+    let bitmap = draw_bitmap(&image, dim_x);
     let trns = palette[0] == TRANSPARENT;
     let plte = gen_plte(palette);
 

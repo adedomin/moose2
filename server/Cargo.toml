@@ -18,7 +18,7 @@ thiserror = "2"
 rand = { version = "0.8", features = ["std", "std_rng"], default-features = false }
 base64 = "0.22"
 crc32fast = "1"
-miniz_oxide = "0.9"
+flate2 = { version = "1", features = ["zlib-rs", "runtime_detection"], default-features = false }
 maud = "0.27"
 percent-encoding = "2"
 sha2 = "0.10"
